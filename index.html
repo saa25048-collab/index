@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Muscle Evolution</title>
+    
+    <!-- Tailwind CSS (スタイリング用) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM (動作用) -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- Babel (ブラウザ上でReact JSXを翻訳するため) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #0f172a; /* slate-900 */
+        }
+        /* スワイプなどによる画面全体の無駄なスクロールを防ぐ */
+        #root {
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body>
+    <!-- ここにゲームが描画されます -->
+    <div id="root"></div>
+
+    <!-- Reactのプログラムコード -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- ゲームデータ設定 ---
+        const LEVELS = [
+          { level: 1, name: "ヒョロガリ", req: 0, desc: "風が吹けば飛びそう" },
+          { level: 2, name: "一般人", req: 100, desc: "健康的な体つき" },
+          { level: 3, name: "細マッチョ", req: 1000, desc: "脱いだらすごいんです" },
+          { level: 4, name: "ゴリマッチョ", req: 10000, desc: "服の上からでもわかる筋肉" },
+          { level: 5, name: "ボディビルダー", req: 100000, desc: "キレてるよ！デカイよ！" },
+          { level: 6, name: "マッスルゴッド", req: 1000000, desc: "筋肉の神。光を放つ" }
+        ];
+
+        // ホームページ表示用にアイコンを絵文字に変更
+        const SHOP_ITEMS = [
+          { id: 'dumbbell', name: 'ダンベル', desc: 'クリックMP +1', baseCost: 10, type: 'click', value: 1, icon: '🏋️' },
+          { id: 'protein', name: 'プロテイン', desc: '自動MP +1/s', baseCost: 50, type: 'auto', value: 1, icon: '🥛' },
+          { id: 'bench', name: 'ベンチプレス', desc: '自動MP +10/s', baseCost: 500, type: 'auto', value: 10, icon: '💪' },
+          { id: 'trainer', name: '熱血トレーナー', desc: '自動MP +50/s', baseCost: 3000, type: 'auto', value: 50, icon: '👤' },
+          { id: 'steroid', name: '魔法の白い粉', desc: '自動MP +300/s', baseCost: 20000, type: 'auto', value: 300, icon: '✨' },
+          { id: 'gym', name: 'マイジム設立', desc: '自動MP +2000/s', baseCost: 150000, type: 'auto', value: 2000, icon: '🏢' },
+        ];
+
+        const MUSCLE_PARAMS = {
+          1: { arm: 2, chest: 0, abs: 0, shoulder: 0, lat: 0, thigh: 3, face: 'normal', skin: '#fcdeb3' },
+          2: { arm: 4, chest: 5, abs: 0, shoulder: 3, lat: 0, thigh: 5, face: 'normal', skin: '#f5c898' },
+          3: { arm: 8, chest: 12, abs: 1, shoulder: 8, lat: 5, thigh: 8, face: 'smug', skin: '#e8aa74' },
+          4: { arm: 14, chest: 20, abs: 1, shoulder: 14, lat: 15, thigh: 13, face: 'angry', skin: '#d98b53' },
+          5: { arm: 22, chest: 32, abs: 1, shoulder: 22, lat: 28, thigh: 20, face: 'beast', skin: '#c76034' },
+          6: { arm: 30, chest: 45, abs: 1, shoulder: 32, lat: 40, thigh: 30, face: 'god', skin: '#ffdf00' },
+        };
+
+        const formatNumber = (num) => Math.floor(num).toLocaleString();
+
+        const ClickEffect = ({ x, y, val }) => {
+          const [active, setActive] = useState(false);
+          useEffect(() => {
+            const timer = setTimeout(() => setActive(true), 10);
+            return () => clearTimeout(timer);
+          }, []);
+          
+          return (
+            <div className="absolute pointer-events-none z-50" style={{ left: x, top: y }}>
+              <div 
+                className={`font-black text-2xl text-orange-400 transition-all duration-[800ms] ease-out origin-center ${
+                  active ? 'opacity-0 -translate-y-24 scale-150' : 'opacity-100 translate-y-0 scale-100'
+                }`}
+                style={{ textShadow: '0 2px 4px rgba(0,0,0,0.8)', transform: 'translate(-50%, -50%)' }}
+              >
+                +{val}
+              </div>
+            </div>
+          );
+        };
+
+        const CharacterSVG = ({ level }) => {
+          const p = MUSCLE_PARAMS[level];
+          const isGod = level === 6;
+          const isHighLevel = level >= 4;
+
+          return (
+            <svg width="100%" height="100%" viewBox="0 0 100 150" className="drop-shadow-2xl overflow-visible">
+              <defs>
+                <radialGradient id="aura">
+                  <stop offset="0%" stopColor="rgba(255,215,0,0.6)" />
+                  <stop offset="100%" stopColor="rgba(255,215,0,0)" />
+                </radialGradient>
+                <filter id="muscle-shadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" floodOpacity="0.3" floodColor="#000" />
+                </filter>
+                <filter id="muscle-shadow-light" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="1" stdDeviation="0.8" floodOpacity="0.2" floodColor="#000" />
+                </filter>
+              </defs>
+
+              {isGod && <circle cx="50" cy="70" r="70" fill="url(#aura)" className="animate-pulse" />}
+
+              {p.lat > 0 && (
+                <g filter="url(#muscle-shadow)">
+                  <path d={`M 50 40 Q ${50 - p.lat*1.8} 55 45 90 L 50 95 Z`} fill={p.skin} stroke="rgba(0,0,0,0.15)" strokeWidth="1" />
+                  <path d={`M 50 40 Q ${50 + p.lat*1.8} 55 55 90 L 50 95 Z`} fill={p.skin} stroke="rgba(0,0,0,0.15)" strokeWidth="1" />
+                  {p.lat > 10 && (
+                    <>
+                      <path d={`M 46 60 Q ${50 - p.lat*1.2} 70 47 85`} stroke="rgba(0,0,0,0.1)" strokeWidth="1.5" fill="none" />
+                      <path d={`M 54 60 Q ${50 + p.lat*1.2} 70 53 85`} stroke="rgba(0,0,0,0.1)" strokeWidth="1.5" fill="none" />
+                    </>
+                  )}
+                </g>
+              )}
+
+              <line x1="45" y1="85" x2="35" y2="140" stroke={p.skin} strokeWidth={p.thigh} strokeLinecap="round" />
+              <line x1="55" y1="85" x2="65" y2="140" stroke={p.skin} strokeWidth={p.thigh} strokeLinecap="round" />
+              <line x1="35" y1="45" x2="15" y2="85" stroke={p.skin} strokeWidth={p.arm} strokeLinecap="round" />
+              <line x1="65" y1="45" x2="85" y2="85" stroke={p.skin} strokeWidth={p.arm} strokeLinecap="round" />
+              <line x1="50" y1="35" x2="50" y2="90" stroke={p.skin} strokeWidth={p.thigh > 4 ? 20 : 10} strokeLinecap="round" />
+
+              {p.thigh > 4 && (
+                <g filter="url(#muscle-shadow-light)">
+                  <ellipse cx="38" cy="105" rx={p.thigh*0.5} ry={p.thigh*1.1} fill={p.skin} transform="rotate(15 38 105)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+                  <ellipse cx="62" cy="105" rx={p.thigh*0.5} ry={p.thigh*1.1} fill={p.skin} transform="rotate(-15 62 105)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+                  <ellipse cx="43" cy="115" rx={p.thigh*0.3} ry={p.thigh*0.5} fill={p.skin} stroke="rgba(0,0,0,0.1)" strokeWidth="1"/>
+                  <ellipse cx="57" cy="115" rx={p.thigh*0.3} ry={p.thigh*0.5} fill={p.skin} stroke="rgba(0,0,0,0.1)" strokeWidth="1"/>
+                  <path d="M 40 90 L 40 120" stroke="rgba(0,0,0,0.15)" strokeWidth="1.5" />
+                  <path d="M 60 90 L 60 120" stroke="rgba(0,0,0,0.15)" strokeWidth="1.5" />
+                </g>
+              )}
+
+              {p.abs > 0 && (
+                <g opacity={Math.min(1, p.chest/20 + 0.1)}>
+                  <line x1="50" y1={48+p.chest*0.5} x2="50" y2="85" stroke="rgba(0,0,0,0.3)" strokeWidth="1.5" />
+                  
+                  <path d={`M 49 ${55+p.chest*0.1} Q 44 ${55+p.chest*0.1} 43 ${60+p.chest*0.1} Q 44 ${63+p.chest*0.1} 49 ${63+p.chest*0.1} Z`} fill={p.skin} filter="url(#muscle-shadow-light)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+                  <path d={`M 49 ${64+p.chest*0.1} Q 44 ${64+p.chest*0.1} 44 ${69+p.chest*0.1} Q 45 ${72+p.chest*0.1} 49 ${72+p.chest*0.1} Z`} fill={p.skin} filter="url(#muscle-shadow-light)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+                  <path d={`M 49 ${73+p.chest*0.1} Q 45 ${73+p.chest*0.1} 45 ${77+p.chest*0.1} Q 46 ${80+p.chest*0.1} 49 ${80+p.chest*0.1} Z`} fill={p.skin} filter="url(#muscle-shadow-light)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+
+                  <path d={`M 51 ${55+p.chest*0.1} Q 56 ${55+p.chest*0.1} 57 ${60+p.chest*0.1} Q 56 ${63+p.chest*0.1} 51 ${63+p.chest*0.1} Z`} fill={p.skin} filter="url(#muscle-shadow-light)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+                  <path d={`M 51 ${64+p.chest*0.1} Q 56 ${64+p.chest*0.1} 56 ${69+p.chest*0.1} Q 55 ${72+p.chest*0.1} 51 ${72+p.chest*0.1} Z`} fill={p.skin} filter="url(#muscle-shadow-light)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+                  <path d={`M 51 ${73+p.chest*0.1} Q 55 ${73+p.chest*0.1} 55 ${77+p.chest*0.1} Q 54 ${80+p.chest*0.1} 51 ${80+p.chest*0.1} Z`} fill={p.skin} filter="url(#muscle-shadow-light)" stroke="rgba(0,0,0,0.15)" strokeWidth="1"/>
+
+                  <path d={`M 42 ${58+p.chest*0.1} Q 38 65 43 75`} stroke="rgba(0,0,0,0.2)" strokeWidth="1.5" fill="none" />
+                  <path d={`M 58 ${58+p.chest*0.1} Q 62 65 57 75`} stroke="rgba(0,0,0,0.2)" strokeWidth="1.5" fill="none" />
+                </g>
+              )}
+
+              {p.chest > 0 && (
+                <g filter="url(#muscle-shadow)">
+                  <path d={`M 50 40 Q ${48-p.chest} 38 ${42-p.chest*0.8} 45 C ${42-p.chest} 52, ${48-p.chest*0.2} ${48+p.chest*0.6}, 50 ${48+p.chest*0.5} Z`} fill={p.skin} stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                  <path d={`M 50 40 Q ${52+p.chest} 38 ${58+p.chest*0.8} 45 C ${58+p.chest} 52, ${52+p.chest*0.2} ${48+p.chest*0.6}, 50 ${48+p.chest*0.5} Z`} fill={p.skin} stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                  <line x1="50" y1="42" x2="50" y2={48+p.chest*0.5} stroke="rgba(0,0,0,0.4)" strokeWidth="1.5" strokeLinecap="round" />
+                </g>
+              )}
+
+              {p.arm > 4 && (
+                <g filter="url(#muscle-shadow)">
+                  <ellipse cx="25" cy="65" rx={p.arm*0.5} ry={p.arm*0.8} fill={p.skin} transform="rotate(25 25 65)" stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                  <ellipse cx="75" cy="65" rx={p.arm*0.5} ry={p.arm*0.8} fill={p.skin} transform="rotate(-25 75 65)" stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                </g>
+              )}
+
+              {p.shoulder > 5 && (
+                <g filter="url(#muscle-shadow-light)">
+                  <path d={`M ${50 - (p.chest > 10 ? 8 : 4)} 30 Q 40 32 ${33} 42 L 50 42 Z`} fill={p.skin} />
+                  <path d={`M ${50 + (p.chest > 10 ? 8 : 4)} 30 Q 60 32 ${67} 42 L 50 42 Z`} fill={p.skin} />
+                </g>
+              )}
+
+              <line x1="50" y1="20" x2="50" y2="40" stroke={p.skin} strokeWidth={p.chest > 10 ? 14 : 6} strokeLinecap="round" />
+
+              {p.shoulder > 0 && (
+                <g filter="url(#muscle-shadow)">
+                  <circle cx="33" cy="42" r={p.shoulder} fill={p.skin} stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                  <circle cx="67" cy="42" r={p.shoulder} fill={p.skin} stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                  {p.shoulder > 10 && (
+                    <>
+                      <path d={`M 33 ${42 - p.shoulder*0.8} Q 28 42 33 ${42 + p.shoulder*0.8}`} stroke="rgba(0,0,0,0.15)" strokeWidth="1.5" fill="none" />
+                      <path d={`M 67 ${42 - p.shoulder*0.8} Q 72 42 67 ${42 + p.shoulder*0.8}`} stroke="rgba(0,0,0,0.15)" strokeWidth="1.5" fill="none" />
+                    </>
+                  )}
+                </g>
+              )}
+
+              {isHighLevel && (
+                <g stroke="rgba(0, 100, 50, 0.4)" strokeWidth="0.8" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity={p.level === 6 ? 1 : 0.6}>
+                  <path d="M 23 55 Q 20 60 25 65 T 22 75 T 24 82" />
+                  <path d="M 77 55 Q 80 60 75 65 T 78 75 T 76 82" />
+                  <path d="M 33 42 Q 38 40 40 45" />
+                  <path d="M 67 42 Q 62 40 60 45" />
+                  <path d="M 38 95 Q 35 105 38 115 T 35 130" />
+                  <path d="M 62 95 Q 65 105 62 115 T 65 130" />
+                </g>
+              )}
+
+              <circle cx="50" cy="20" r="12" fill={p.skin} />
+              
+              <g fill="#000">
+                {p.face === 'normal' && (
+                  <>
+                    <circle cx="46" cy="18" r="1.5" />
+                    <circle cx="54" cy="18" r="1.5" />
+                    <path d="M 47 24 Q 50 26 53 24" stroke="#000" strokeWidth="1" fill="none" />
+                  </>
+                )}
+                {p.face === 'smug' && (
+                  <>
+                    <path d="M 44 16 L 48 18 L 44 18 Z" />
+                    <path d="M 56 16 L 52 18 L 56 18 Z" />
+                    <path d="M 47 24 Q 50 27 53 24" stroke="#000" strokeWidth="1" fill="none" />
+                  </>
+                )}
+                {p.face === 'angry' && (
+                  <>
+                    <path d="M 44 16 L 48 19 L 44 18 Z" />
+                    <path d="M 56 16 L 52 19 L 56 18 Z" />
+                    <path d="M 46 25 Q 50 23 54 25" stroke="#000" strokeWidth="1.5" fill="none" />
+                  </>
+                )}
+                {p.face === 'beast' && (
+                  <>
+                    <circle cx="46" cy="18" r="2" fill="white" />
+                    <circle cx="46" cy="18" r="0.5" fill="red" />
+                    <circle cx="54" cy="18" r="2" fill="white" />
+                    <circle cx="54" cy="18" r="0.5" fill="red" />
+                    <path d="M 46 25 Q 50 20 54 25" stroke="#000" strokeWidth="2" fill="none" />
+                    <path d="M 52 10 L 55 7 L 54 12 L 57 10" stroke="red" strokeWidth="1" fill="none" />
+                  </>
+                )}
+                {p.face === 'god' && (
+                  <>
+                    <circle cx="46" cy="18" r="2" fill="white" />
+                    <circle cx="54" cy="18" r="2" fill="white" />
+                    <path d="M 46 24 L 54 24" stroke="#000" strokeWidth="1.5" fill="none" />
+                  </>
+                )}
+              </g>
+            </svg>
+          );
+        };
+
+        function App() {
+          const [mp, setMp] = useState(0);
+          const [totalMp, setTotalMp] = useState(0);
+          const [clickPower, setClickPower] = useState(1);
+          const [autoPower, setAutoPower] = useState(0);
+          
+          const [inventory, setInventory] = useState({
+            dumbbell: 0, protein: 0, bench: 0, trainer: 0, steroid: 0, gym: 0,
+          });
+          
+          const [clickEffects, setClickEffects] = useState([]);
+          const [showLevelUp, setShowLevelUp] = useState(false);
+          const prevLevelRef = useRef(1);
+
+          const currentLevelObj = [...LEVELS].reverse().find(l => totalMp >= l.req) || LEVELS[0];
+          const nextLevelObj = LEVELS.find(l => l.level === currentLevelObj.level + 1);
+
+          useEffect(() => {
+            if (currentLevelObj.level > prevLevelRef.current) {
+              setShowLevelUp(true);
+              setTimeout(() => setShowLevelUp(false), 2000);
+              prevLevelRef.current = currentLevelObj.level;
+            }
+          }, [currentLevelObj.level]);
+
+          useEffect(() => {
+            if (autoPower === 0) return;
+            let lastTime = performance.now();
+            let frameId;
+
+            const loop = (time) => {
+              const deltaTime = time - lastTime;
+              const increase = autoPower * (deltaTime / 1000);
+              
+              setMp(prev => prev + increase);
+              setTotalMp(prev => prev + increase);
+              
+              lastTime = time;
+              frameId = requestAnimationFrame(loop);
+            };
+
+            frameId = requestAnimationFrame(loop);
+            return () => cancelAnimationFrame(frameId);
+          }, [autoPower]);
+
+          const handleMainClick = (e) => {
+            setMp(prev => prev + clickPower);
+            setTotalMp(prev => prev + clickPower);
+            
+            if (e && e.clientX) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+              const id = Date.now() + Math.random();
+              
+              setClickEffects(prev => [...prev, { id, x, y, val: clickPower }]);
+              setTimeout(() => {
+                setClickEffects(prev => prev.filter(eff => eff.id !== id));
+              }, 800);
+            }
+          };
+
+          const getCost = (item) => Math.floor(item.baseCost * Math.pow(1.15, inventory[item.id]));
+
+          const buyItem = (item) => {
+            const cost = getCost(item);
+            if (mp >= cost) {
+              setMp(prev => prev - cost);
+              setInventory(prev => ({ ...prev, [item.id]: prev[item.id] + 1 }));
+              if (item.type === 'click') {
+                setClickPower(prev => prev + item.value);
+              } else if (item.type === 'auto') {
+                setAutoPower(prev => prev + item.value);
+              }
+            }
+          };
+
+          let progress = 100;
+          let remainingText = "MAX LEVEL";
+          if (nextLevelObj) {
+            const currentReq = currentLevelObj.req;
+            const nextReq = nextLevelObj.req;
+            progress = Math.min(100, Math.max(0, ((totalMp - currentReq) / (nextReq - currentReq)) * 100));
+            remainingText = `Next Level: ${formatNumber(nextReq - totalMp)} MP`;
+          }
+
+          return (
+            <div className="h-full bg-slate-900 text-white overflow-hidden flex flex-col font-sans select-none touch-manipulation">
+              <header className="bg-slate-800 p-4 border-b border-slate-700 flex justify-between items-center z-20 shrink-0 shadow-lg">
+                <div>
+                  <h1 className="text-xl md:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500 italic flex items-center gap-2">
+                    <span className="text-orange-500 text-2xl">🔥</span>
+                    MUSCLE EVOLUTION
+                  </h1>
+                </div>
+                <div className="text-right flex flex-col items-end">
+                  <div className="text-sm text-slate-400 font-bold flex items-center gap-1">
+                    <span className="text-yellow-500 text-sm">🏆</span>
+                    MUSCLE POINTS
+                  </div>
+                  <div className="text-2xl md:text-3xl font-black text-orange-400 leading-none">
+                    {formatNumber(mp)}
+                  </div>
+                  <div className="text-xs text-slate-300 mt-1">
+                    {formatNumber(autoPower)} MP / s
+                  </div>
+                </div>
+              </header>
+
+              <div className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+                {showLevelUp && (
+                  <div className="absolute inset-0 z-50 flex items-center justify-center bg-orange-500/30 animate-pulse pointer-events-none mix-blend-screen">
+                    <div className="text-5xl md:text-7xl font-black text-yellow-300 drop-shadow-[0_0_30px_rgba(255,165,0,1)] scale-125 transition-transform duration-500 italic">
+                      LEVEL UP!!
+                    </div>
+                  </div>
+                )}
+
+                <div 
+                  className="flex-1 relative flex flex-col items-center justify-center bg-gradient-to-b from-slate-800 to-slate-950 cursor-pointer overflow-hidden group active:bg-slate-800 transition-colors"
+                  onPointerDown={handleMainClick}
+                >
+                  <div className="absolute top-6 left-0 right-0 text-center pointer-events-none z-10">
+                    <div className="inline-block bg-slate-900/80 px-6 py-2 rounded-full border border-orange-500/30 backdrop-blur">
+                      <h2 className="text-orange-500 font-black tracking-widest text-xs md:text-sm">LEVEL {currentLevelObj.level}</h2>
+                      <h3 className="text-2xl md:text-3xl font-black">{currentLevelObj.name}</h3>
+                      <p className="text-slate-300 text-xs md:text-sm mt-1">{currentLevelObj.desc}</p>
+                    </div>
+                  </div>
+                  
+                  <div className="w-full max-w-[280px] md:max-w-[360px] h-3/5 relative z-10 transition-transform duration-75 group-active:scale-95 group-active:translate-y-2 pointer-events-none">
+                    <CharacterSVG level={currentLevelObj.level} />
+                  </div>
+
+                  {clickEffects.map(eff => (
+                    <ClickEffect key={eff.id} x={eff.x} y={eff.y} val={eff.val} />
+                  ))}
+
+                  <div className="absolute bottom-4 md:bottom-8 left-4 right-4 md:left-12 md:right-12 pointer-events-none z-10">
+                    <div className="flex justify-between text-xs font-bold text-slate-400 mb-1 px-1">
+                      <span>EXP</span>
+                      <span>{remainingText}</span>
+                    </div>
+                    <div className="h-4 bg-slate-900 rounded-full overflow-hidden border border-slate-700 p-[2px]">
+                      <div 
+                        className="h-full bg-gradient-to-r from-orange-500 to-red-500 rounded-full transition-all duration-300 ease-out relative"
+                        style={{ width: `${progress}%` }}
+                      >
+                        <div className="absolute inset-0 bg-white/20 animate-[pulse_2s_ease-in-out_infinite]"></div>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {totalMp < 10 && (
+                    <div className="absolute bottom-24 text-slate-400 animate-bounce pointer-events-none flex items-center gap-2 text-sm font-bold bg-slate-900/50 px-4 py-2 rounded-full">
+                      画面をタップして筋トレ！
+                    </div>
+                  )}
+                </div>
+
+                <div className="h-2/5 md:h-full md:w-80 lg:w-96 bg-slate-800 border-t md:border-t-0 md:border-l border-slate-700 flex flex-col shrink-0">
+                  <div className="p-3 md:p-4 bg-slate-800/90 backdrop-blur sticky top-0 z-10 border-b border-slate-700 shrink-0 shadow-sm flex justify-between items-center">
+                    <h3 className="font-black flex items-center gap-2">
+                      <span className="text-orange-400 text-lg">🏢</span>
+                      トレーニング設備
+                    </h3>
+                    <div className="text-xs text-slate-400 font-bold">
+                      Click Power: {formatNumber(clickPower)}
+                    </div>
+                  </div>
+                  
+                  <div className="p-2 md:p-4 overflow-y-auto flex-1 space-y-2 md:space-y-3 pb-safe">
+                    {SHOP_ITEMS.map((item) => {
+                      const cost = getCost(item);
+                      const canBuy = mp >= cost;
+                      
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => buyItem(item)}
+                          disabled={!canBuy}
+                          className={`w-full text-left flex justify-between items-center p-3 md:p-4 rounded-xl border transition-all duration-200 group
+                            ${canBuy 
+                              ? 'bg-slate-700 border-slate-600 hover:border-orange-500/50 hover:bg-slate-700/80 active:scale-95' 
+                              : 'bg-slate-800/50 border-slate-800 opacity-60 cursor-not-allowed'
+                            }
+                          `}
+                        >
+                          <div className="flex items-center gap-3 md:gap-4">
+                            <div className={`p-2 rounded-lg text-2xl flex items-center justify-center w-10 h-10 ${canBuy ? 'bg-slate-800' : 'bg-slate-900 opacity-50'}`}>
+                              {item.icon}
+                            </div>
+                            <div>
+                              <div className="font-bold text-sm md:text-base flex items-center gap-2">
+                                {item.name} 
+                                <span className="text-xs bg-slate-900 px-2 py-0.5 rounded-full text-slate-300">
+                                  Lv.{inventory[item.id]}
+                                </span>
+                              </div>
+                              <div className="text-xs text-slate-400 mt-0.5">{item.desc}</div>
+                            </div>
+                          </div>
+                          
+                          <div className={`text-right ${canBuy ? 'text-white' : 'text-slate-500'}`}>
+                            <div className="text-sm font-bold flex items-center justify-end gap-1">
+                              {formatNumber(cost)} <span className="text-[10px]">MP</span>
+                            </div>
+                            <div className="text-[10px] uppercase tracking-wider mt-1 flex items-center justify-end gap-1">
+                              Buy <span className={canBuy ? 'text-orange-500 group-hover:translate-x-1 transition-transform' : ''}>＞</span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        }
+
+        // Reactアプリの描画
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
